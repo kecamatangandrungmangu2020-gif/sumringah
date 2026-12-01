@@ -302,3 +302,48 @@ export async function PATCH(req: Request) {
     );
   }
 }
+
+// DELETE: Hapus satu data kunjungan tamu berdasarkan ID dokumen
+export async function DELETE(req: Request) {
+  try {
+    const db = getAdminDb();
+    if (!db) {
+      return NextResponse.json({ success: false, message: 'Database tidak tersedia' }, { status: 500 });
+    }
+
+    const url = new URL(req.url);
+    let id = url.searchParams.get('id')?.trim();
+    if (!id) {
+      try {
+        const body = await req.json();
+        id = body?.id ? String(body.id).trim() : undefined;
+      } catch {
+        // ignore empty body
+      }
+    }
+
+    if (!id) {
+      return NextResponse.json({ success: false, message: 'ID dokumen wajib disertakan.' }, { status: 400 });
+    }
+
+    const docRef = db.collection('kunjungan_tamu').doc(id);
+    const snap = await docRef.get();
+    if (!snap.exists) {
+      return NextResponse.json({ success: false, message: 'Data kunjungan tidak ditemukan.' }, { status: 404 });
+    }
+
+    await docRef.delete();
+
+    return NextResponse.json({
+      success: true,
+      message: 'Data kunjungan tamu berhasil dihapus.',
+      id,
+    });
+  } catch (error: any) {
+    console.error('Error DELETE kunjungan_tamu:', error);
+    return NextResponse.json(
+      { success: false, message: error?.message || 'Gagal menghapus data kunjungan' },
+      { status: 500 }
+    );
+  }
+}

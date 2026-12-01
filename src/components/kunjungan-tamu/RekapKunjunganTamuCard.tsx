@@ -28,18 +28,59 @@ import {
   Loader2,
   Eye,
   MessageCircle,
+  Trash2,
 } from 'lucide-react';
 
 const SKM_SURVEY_URL = 'https://skm.go.id/share/instansi/804defd3-958e-48f9-b9db-10f0ef7a3d29/1';
 
-function buildWhatsAppFinishUrl(record: KunjunganTamuRecord): string {
-  let phone = (record.visitor?.whatsapp || '').replace(/\D/g, '');
+function normalizeWhatsAppNumber(raw?: string): string {
+  let phone = (raw || '').replace(/\D/g, '');
   if (phone.startsWith('0')) {
     phone = '62' + phone.slice(1);
   } else if (phone && !phone.startsWith('62')) {
     phone = '62' + phone;
   }
+  return phone;
+}
 
+function buildWhatsAppWelcomeUrl(record: KunjunganTamuRecord): string {
+  const phone = normalizeWhatsAppNumber(record.visitor?.whatsapp);
+  const catLabel = CATEGORY_META[record.category]?.label || record.category;
+  const asal =
+    record.visitor?.asal_desa_instansi === 'INSTANSI_LUAR'
+      ? record.visitor?.asal_manual || 'Instansi / Luar Wilayah'
+      : record.visitor?.asal_desa_instansi || '-';
+  const timeStr = record.created_at
+    ? new Date(record.created_at).toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '';
+
+  const text = [
+    `Assalamu'alaikum Wr. Wb. / Salam Sejahtera,`,
+    `Yth. Bapak/Ibu *${record.visitor.nama}*,`,
+    ``,
+    `*Selamat Datang di Kantor Kecamatan Gandrungmangu, Kabupaten Cilacap!*`,
+    ``,
+    `Terima kasih telah melakukan registrasi kunjungan. Data kunjungan Anda telah kami terima dengan rincian sebagai berikut:`,
+    `• Kode Tiket: *${record.ticket_id}*`,
+    timeStr ? `• Waktu Daftar: ${timeStr} WIB` : '',
+    `• Asal: ${asal}`,
+    `• Keperluan: ${catLabel}`,
+    record.summary ? `• Ringkasan: ${record.summary}` : '',
+    ``,
+    `Salam *SEMRINGAH* _(SEMAngat membeRIkan pelayanan NGgawe bungAH)_`,
+    `*Pemerintah Kecamatan Gandrungmangu*`,
+  ]
+    .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+    .join('\n');
+
+  return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+}
+
+function buildWhatsAppFinishUrl(record: KunjunganTamuRecord): string {
+  const phone = normalizeWhatsAppNumber(record.visitor?.whatsapp);
   const catLabel = CATEGORY_META[record.category]?.label || record.category;
   const latestNote =
     record.tracking_logs && record.tracking_logs.length > 0
@@ -52,7 +93,6 @@ function buildWhatsAppFinishUrl(record: KunjunganTamuRecord): string {
     `Kami informasikan bahwa permohonan/kunjungan Anda di *Kecamatan Gandrungmangu* telah *SELESAI* ditindaklanjuti:`,
     `• Kode Tiket: *${record.ticket_id}*`,
     `• Keperluan: ${catLabel}`,
-    `• Tujuan/Seksi: ${record.target_section}`,
     latestNote ? `• Catatan: ${latestNote}` : '',
     ``,
     `Mohon kesediaan Bapak/Ibu untuk mengisi Survei Kepuasan Masyarakat (SKM) guna meningkatkan kualitas pelayanan kami melalui tautan berikut:`,
@@ -93,6 +133,7 @@ export function RekapKunjunganTamuCard() {
   const [actorName, setActorName] = useState('Petugas Front Office');
   const [updating, setUpdating] = useState(false);
   const [updateMsg, setUpdateMsg] = useState('');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const fetchFromApi = useCallback(async () => {
     setRefreshing(true);
@@ -218,6 +259,34 @@ export function RekapKunjunganTamuCard() {
       setUpdateMsg('Kesalahan jaringan saat memperbarui.');
     } finally {
       setUpdating(false);
+    }
+  };
+
+  const handleDeleteRecord = async (rec: KunjunganTamuRecord) => {
+    if (!rec.id) return;
+    const confirmed = window.confirm(
+      `Hapus data kunjungan "${rec.visitor?.nama || '-'}" (${rec.ticket_id}) secara permanen?`
+    );
+    if (!confirmed) return;
+
+    setDeletingId(rec.id);
+    try {
+      const res = await fetch(`/api/kunjungan-tamu?id=${encodeURIComponent(rec.id)}`, {
+        method: 'DELETE',
+      });
+      const json = await res.json();
+      if (json.success) {
+        setRecords((prev) => prev.filter((r) => r.id !== rec.id));
+        if (selected?.id === rec.id) {
+          setSelected(null);
+        }
+      } else {
+        window.alert(json.message || 'Gagal menghapus data kunjungan.');
+      }
+    } catch {
+      window.alert('Terjadi kesalahan jaringan saat menghapus data.');
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -468,18 +537,43 @@ export function RekapKunjunganTamuCard() {
                         >
                           <Printer className="h-3.5 w-3.5" />
                         </button>
-                        {item.status === 'SELESAI' && (
-                          <a
-                            href={buildWhatsAppFinishUrl(item)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 h-8 px-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-hero text-[11px] font-bold transition-colors text-decoration-none"
-                            title="Kirim WhatsApp Konfirmasi Selesai + Link SKM"
-                          >
-                            <MessageCircle className="h-3.5 w-3.5" />
-                            <span>WA</span>
-                          </a>
-                        )}
+                        {normalizeWhatsAppNumber(item.visitor?.whatsapp) &&
+                          (item.status === 'SELESAI' ? (
+                            <a
+                              href={buildWhatsAppFinishUrl(item)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 h-8 px-3 rounded-full bg-[#065F46] hover:bg-[#041E17] text-white font-hero text-[11px] font-bold transition-colors text-decoration-none shadow-xs"
+                              title="Kirim WhatsApp Konfirmasi Selesai + Link SKM"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              <span>WA Selesai</span>
+                            </a>
+                          ) : item.status !== 'DITOLAK' ? (
+                            <a
+                              href={buildWhatsAppWelcomeUrl(item)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 h-8 px-3 rounded-full bg-[#C8A253] hover:bg-[#b58f40] text-[#041E17] font-hero text-[11px] font-bold transition-colors text-decoration-none shadow-xs"
+                              title="Kirim WhatsApp Ucapan Selamat Datang"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              <span>WA Sapa</span>
+                            </a>
+                          ) : null)}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRecord(item)}
+                          disabled={deletingId === item.id}
+                          className="h-8 w-8 rounded-full bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white dark:bg-rose-950/50 dark:text-rose-400 dark:hover:bg-rose-600 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                          title="Hapus Data Kunjungan"
+                        >
+                          {deletingId === item.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -686,25 +780,51 @@ export function RekapKunjunganTamuCard() {
                   <FileText className="h-3.5 w-3.5 text-[#065F46] dark:text-[#E5C882]" />
                   <span>Cetak Lembar Disposisi</span>
                 </button>
-                {selected.status === 'SELESAI' && (
-                  <a
-                    href={buildWhatsAppFinishUrl(selected)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-hero text-xs font-bold transition-colors text-decoration-none"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    <span>Kirim WA + Link SKM</span>
-                  </a>
-                )}
+                {normalizeWhatsAppNumber(selected.visitor?.whatsapp) &&
+                  (selected.status === 'SELESAI' ? (
+                    <a
+                      href={buildWhatsAppFinishUrl(selected)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-hero text-xs font-bold transition-colors text-decoration-none"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>Kirim WA Selesai + SKM</span>
+                    </a>
+                  ) : selected.status !== 'DITOLAK' ? (
+                    <a
+                      href={buildWhatsAppWelcomeUrl(selected)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#C8A253] hover:bg-[#b58f40] text-[#041E17] font-hero text-xs font-bold transition-colors text-decoration-none"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>WA Selamat Datang</span>
+                    </a>
+                  ) : null)}
               </div>
-              <button
-                type="button"
-                onClick={() => setSelected(null)}
-                className="px-5 py-2 rounded-full bg-[#041E17] hover:bg-[#065F46] text-white font-hero text-xs font-bold cursor-pointer"
-              >
-                Tutup
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleDeleteRecord(selected)}
+                  disabled={deletingId === selected.id}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white dark:bg-rose-950/60 dark:text-rose-400 dark:hover:bg-rose-600 dark:hover:text-white border border-rose-200 dark:border-rose-800/60 font-hero text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {deletingId === selected.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>Hapus</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelected(null)}
+                  className="px-5 py-2 rounded-full bg-[#041E17] hover:bg-[#065F46] text-white font-hero text-xs font-bold cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </div>
             </div>
           </div>
         </div>
