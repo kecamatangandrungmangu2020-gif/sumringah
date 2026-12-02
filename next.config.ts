@@ -6,8 +6,24 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
-  // Memaksa paket Node.js tradisional dikelola sebagai eksternal untuk menghindari masalah Turbopack
-  serverExternalPackages: ['docxtemplater', 'pizzip'],
+  // Memaksa paket Node.js tradisional & Genkit/OpenTelemetry dikelola sebagai eksternal agar tidak memicu warning bundling di Vercel
+  serverExternalPackages: [
+    'docxtemplater',
+    'pizzip',
+    'genkit',
+    '@genkit-ai/core',
+    '@genkit-ai/google-genai',
+    '@opentelemetry/sdk-node',
+    '@opentelemetry/exporter-jaeger',
+  ],
+  webpack: (config) => {
+    config.resolve = config.resolve || {};
+    config.resolve.alias = {
+      ...(config.resolve.alias || {}),
+      '@opentelemetry/exporter-jaeger': false,
+    };
+    return config;
+  },
   async rewrites() {
     return [
       {

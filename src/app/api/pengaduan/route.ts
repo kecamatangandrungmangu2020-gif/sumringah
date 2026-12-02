@@ -26,18 +26,24 @@ export interface PengaduanData {
 function getAdminDb() {
   if (getApps().length === 0) {
     try {
-      const privateKey = process.env.FIREBASE_PRIVATE_KEY
-        ? process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n')
+      const rawKey = process.env.GOOGLE_PRIVATE_KEY || process.env.FIREBASE_PRIVATE_KEY;
+      const privateKey = rawKey
+        ? rawKey.replace(/^"|"$/g, '').replace(/\\n/g, '\n')
         : undefined;
-      const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
-      const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID;
+      const clientEmail =
+        process.env.GOOGLE_CLIENT_EMAIL || process.env.FIREBASE_CLIENT_EMAIL;
+      const projectId =
+        process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
+        process.env.FIREBASE_PROJECT_ID ||
+        'sistem-giat';
 
       if (privateKey && clientEmail && projectId) {
         initializeApp({
           credential: cert({ projectId, clientEmail, privateKey }),
+          projectId,
         });
       } else {
-        initializeApp();
+        initializeApp({ projectId });
       }
     } catch (e) {
       console.warn('Firebase Admin init warning:', e);
